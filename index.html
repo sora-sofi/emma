@@ -1,33 +1,51 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Emma’s Place</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      min-height: 100vh;
-      margin: 0;
-      display: grid;
-      place-items: center;
-      background: #fff7f2;
-      color: #55445a;
-      font-family: Georgia, "Times New Roman", serif;
-    }
-    h1 {
-      margin: 0;
-      padding: 24px;
-      font-size: clamp(2.5rem, 8vw, 5rem);
-      font-weight: normal;
-      letter-spacing: 0.02em;
-      text-align: center;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0e1a33">
+<title>Private page</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Emma’s Place</h1>
-  </main>
+
+<main id="screen-code" class="screen active">
+  <div class="panel">
+    <h1>Enter the secret code</h1>
+    <div id="slots" aria-hidden="true"></div>
+    <p id="code-message" role="status"></p>
+    <div id="keypad"></div>
+  </div>
+</main>
+
+<section id="screen-title" class="screen" aria-label="Welcome">
+  <div class="title-map"></div>
+  <button id="start" type="button">
+    <img id="title-image" alt="" draggable="false">
+    <span id="start-hint">Tap to begin</span>
+  </button>
+</section>
+
+<section id="screen-map" class="screen" aria-label="Map">
+  <div class="viewport" id="map-view"><div class="world" id="map-world"></div></div>
+  <p id="map-hint">Hold and drag to explore</p>
+</section>
+
+<section id="screen-place" class="screen" aria-label="Location">
+  <div class="viewport" id="place-view"><div class="world" id="place-world"><img id="place-image" alt="" draggable="false"></div></div>
+  <button id="back" class="chip" type="button">
+    <svg viewBox="0 0 9 9" aria-hidden="true"><path d="M4 0h1v3h4v3H5v3H4V8H3V7H2V6H1V5H0V4h1V3h1V2h1V1h1z"/></svg>
+    Back to map
+  </button>
+</section>
+
+<button id="sound" class="chip" type="button" aria-label="Turn music off" hidden>
+  <svg viewBox="0 0 13 11" aria-hidden="true"><path d="M0 3h3V2h1V1h1V0h1v11H5v-1H4V9H3V8H0z"/><path class="on" d="M8 3h1v5H8zM10 1h1v9h-1z"/><path class="off" d="M8 3h1v1h1v1h1V4h1V3h1v1h-1v1h-1v1h1v1h1v1h-1V7h-1V6h-1v1H9v1H8V7h1V6h1V5H9V4H8z"/></svg>
+</button>
+
+<audio id="music" loop ></audio>
+
+<script src="game.js"></script>
 </body>
 </html>

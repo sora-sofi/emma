@@ -1,0 +1,264 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const IMG_W = 1774, IMG_H = 887;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function show(name) {
+    document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === "screen-" + name));
+  }
+
+  /* ---------- 1. secret code + decryption ----------
+     Everything in /files is encrypted (AES-256-GCM). The only way
+     to open it is the code, which is not stored anywhere in this repository. */
+  let game = null, master = null, lock = null, typed = "", locked = true, failed = false;
+  const say = t => { $("code-message").textContent = t; };
+  const fromB64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  async function getBytes(path, fresh) {
+    const res = await fetch(path, fresh ? { cache: "no-cache" } : {});
+    if (!res.ok) throw new Error("download");
+    return res.arrayBuffer();
+  }
+  const open_ = (key, buf) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
+
+  async function masterFrom(code) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: fromB64(lock.salt), iterations: lock.iterations },
+      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    return crypto.subtle.importKey("raw", await open_(key, fromB64(lock.data).buffer), "AES-GCM", false, ["decrypt"]);
+  }
+
+  // Each file is downloaded and decrypted once, then reused.
+  const cache = {};
+  const file = name => cache[name] || (cache[name] = (async () => {
+    const f = game.files[name];
+    const data = await open_(master, await getBytes("files/" + f.path));
+    return URL.createObjectURL(new Blob([data], { type: f.type }));
+  })().catch(e => { delete cache[name]; throw e; }));
+
+  const slots = () => [...$("slots").children];
+  const drawSlots = () => slots().forEach((s, i) => {
+    s.classList.toggle("full", i < typed.length);
+    if (lock.digits > 4) s.textContent = typed[i] || "";    // long codes show their digits
+  });
+
+  async function prepare() {
+    if (location.protocol === "file:") return say("This version only opens once it’s online.");
+    try { lock = JSON.parse(new TextDecoder().decode(await getBytes("lock.json", true))); }
+    catch { return say("Couldn’t load. Check your connection and refresh."); }
+    for (let i = 0; i < lock.digits; i++) $("slots").append(document.createElement("i"));
+    if (lock.digits > 4) $("slots").className = "long";
+    locked = false;
+  }
+
+  async function press(key) {
+    if (locked) return;
+    if (failed && key !== "back") typed = "";     // after a wrong code: a digit starts over, Delete fixes the end
+    failed = false;
+    if (key === "back") typed = typed.slice(0, -1);
+    else { typed += key; }
+    say("");
+    drawSlots();
+    if (typed.length < lock.digits) return;
+    locked = true;
+    say("Checking…");
+    let problem = "That’s not it. Try again.";
+    try {
+      master = await masterFrom(typed);
+      problem = "Couldn’t load. Check your connection and try again.";
+      game = JSON.parse(new TextDecoder().decode(await open_(master, await getBytes("files/index.bin", true))));
+      await Promise.all(["title", "map", ...game.locations.map(l => l.icon)].map(file));
+      return await unlock();
+    } catch (e) {
+      const panel = document.querySelector(".panel");
+      panel.classList.add("shake");
+      say(problem);
+      setTimeout(() => { panel.classList.remove("shake"); if (lock.digits > 4) failed = true; else typed = ""; drawSlots(); locked = false; }, 400);
+    }
+  }
+
+  ["1","2","3","4","5","6","7","8","9","","0","back"].forEach(k => {
+    if (!k) return $("keypad").append(document.createElement("span"));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = k === "back" ? "Delete" : k;
+    if (k === "back") b.className = "wide";
+    b.onclick = () => press(k);
+    $("keypad").append(b);
+  });
+  addEventListener("keydown", e => {
+    if (!$("screen-code").classList.contains("active")) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === "Backspace") press("back");
+  });
+
+  /* ---------- 2. title ---------- */
+  async function unlock() {
+    const mapUrl = await file("map");
+    document.title = game.title;
+    document.querySelector(".title-map").style.backgroundImage = `url(${mapUrl})`;
+    $("title-image").src = await file("title");
+    $("title-image").alt = game.titleAlt;
+    await buildMap(mapUrl);
+    show("title");
+    loadMusic();
+  }
+
+  $("start").onclick = () => {
+    started = true;
+    if (!musicReady) music.src = SILENCE;       // iPhones only allow sound that begins during a tap
+    playMusic();
+    $("sound").hidden = false;
+    show("map");
+    mapPan.layout();
+    game.locations.forEach(l => file(l.scene).catch(() => {}));
+  };
+
+  /* ---------- music ---------- */
+  const SILENCE = "data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+  const music = $("music");
+  let musicOn = true, musicReady = false, started = false;
+  // If the browser refuses to start the sound, try again on the next tap.
+  const playMusic = () => {
+    const p = music.play();
+    if (p) p.catch(e => {
+      if (e.name === "NotAllowedError") addEventListener("click", () => { if (musicOn) playMusic(); }, { once: true });
+    });
+  };
+  async function loadMusic() {
+    try {
+      const url = await file("music");
+      musicReady = true;
+      music.src = url;
+      if (started && musicOn && !document.hidden) playMusic();
+    } catch { setTimeout(loadMusic, 5000); }
+  }
+  $("sound").onclick = () => {
+    musicOn = !musicOn;
+    musicOn ? playMusic() : music.pause();
+    $("sound").classList.toggle("muted", !musicOn);
+    $("sound").setAttribute("aria-label", musicOn ? "Turn music off" : "Turn music on");
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!started) return;
+    if (document.hidden) music.pause(); else if (musicOn) playMusic();
+  });
+
+  /* ---------- press-and-hold panning (mouse + touch) ---------- */
+  function makePan(view, world, scaleFor, start, onMove) {
+    let x = 0, y = 0, s = 0, vx = 0, vy = 0, raf = 0, drag = null, moved = false;
+    const w = () => view.clientWidth, h = () => view.clientHeight;
+
+    function place(nx, ny) {
+      x = clamp(nx, w() - IMG_W * s, 0);
+      y = clamp(ny, h() - IMG_H * s, 0);
+      world.style.transform = `translate3d(${x}px,${y}px,0)`;
+    }
+    const centerOn = (ix, iy) => place(w() / 2 - ix * s, h() / 2 - iy * s);
+
+    function layout(reset) {
+      if (!w() || !h()) return;
+      const keep = s && !reset ? [(w0 / 2 - x) / s, (h0 / 2 - y) / s] : start(w() / scaleFor(w(), h()));
+      s = scaleFor(w(), h()); w0 = w(); h0 = h();
+      world.style.width = IMG_W * s + "px";
+      world.style.height = IMG_H * s + "px";
+      world.style.setProperty("--s", s);
+      centerOn(...keep);
+    }
+    let w0 = 0, h0 = 0;
+
+    function glide() {
+      vx *= .92; vy *= .92;
+      if (Math.hypot(vx, vy) < .3) return;
+      place(x + vx, y + vy);
+      raf = requestAnimationFrame(glide);
+    }
+
+    view.addEventListener("pointerdown", e => {
+      if (drag || e.button) return;
+      cancelAnimationFrame(raf);
+      moved = false; vx = vy = 0;
+      drag = { id: e.pointerId, px: e.clientX, py: e.clientY, x, y, lx: e.clientX, ly: e.clientY, t: e.timeStamp };
+    });
+    addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.px, dy = e.clientY - drag.py;
+      if (!moved && Math.hypot(dx, dy) < 8) return;   // small wobble still counts as a tap
+      if (!moved) { moved = true; view.classList.add("dragging"); onMove && onMove(); }
+      const k = 16 / Math.max(4, e.timeStamp - drag.t);
+      vx = .6 * vx + .4 * (e.clientX - drag.lx) * k;
+      vy = .6 * vy + .4 * (e.clientY - drag.ly) * k;
+      drag.lx = e.clientX; drag.ly = e.clientY; drag.t = e.timeStamp;
+      place(drag.x + dx, drag.y + dy);
+    });
+    const end = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const still = e.timeStamp - drag.t > 80;
+      drag = null; view.classList.remove("dragging");
+      vx = clamp(vx, -45, 45); vy = clamp(vy, -45, 45);
+      if (moved && !still && !calm) raf = requestAnimationFrame(glide);
+    };
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+    // Letting go of a drag on top of an icon must not open it.
+    view.addEventListener("click", e => {
+      if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+    }, true);
+    view.addEventListener("dragstart", e => e.preventDefault());
+    view.addEventListener("scroll", () => { view.scrollLeft = view.scrollTop = 0; });
+    addEventListener("resize", () => layout());
+    addEventListener("keydown", e => {
+      if (!view.parentElement.classList.contains("active")) return;
+      const d = { ArrowLeft: [90, 0], ArrowRight: [-90, 0], ArrowUp: [0, 90], ArrowDown: [0, -90] }[e.key];
+      if (d) { place(x + d[0], y + d[1]); onMove && onMove(); e.preventDefault(); }
+    });
+    return { layout, centerOn };
+  }
+
+  // The map is drawn bigger than the screen so there is always more to explore.
+  const mapPan = makePan($("map-view"), $("map-world"),
+    (w, h) => Math.max(w * 1.35 / IMG_W, h * 1.15 / IMG_H, .62),
+    visible => visible < 700 ? [1300, 440] : [1130, 440], () => $("map-hint").classList.add("gone"));
+
+  // Places fill the screen with some left/right room on any screen shape.
+  const placePan = makePan($("place-view"), $("place-world"),
+    (w, h) => Math.max(w * 1.2 / IMG_W, h / IMG_H), () => [IMG_W / 2, IMG_H / 2]);
+
+  /* ---------- 3. map ---------- */
+  async function buildMap(mapUrl) {
+    const world = $("map-world");
+    world.style.backgroundImage = `url(${mapUrl})`;
+    world.replaceChildren();
+    const icons = await Promise.all(game.locations.map(l => file(l.icon)));
+    game.locations.forEach((l, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "marker";
+      b.setAttribute("aria-label", l.label.join(" "));
+      b.style.cssText = `left:${l.x / IMG_W * 100}%;top:${l.y / IMG_H * 100}%;width:${l.width / IMG_W * 100}%;--c:${l.color}`;
+      b.innerHTML = `<img class="icon" src="${icons[i]}" alt="" draggable="false">
+        <span class="label">${l.label.join("<br>")}</span>
+        <svg class="pin" viewBox="0 0 34 43" aria-hidden="true"><path d="M17 41 5 25C-3 12 5 2 17 2s20 10 12 23z" fill="${l.color}" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16" r="6" fill="#fff"/></svg>`;
+      b.onclick = () => openPlace(l);
+      b.onfocus = () => { if (b.matches(":focus-visible")) mapPan.centerOn(l.x, l.y - 90); };
+      world.append(b);
+    });
+  }
+
+  /* ---------- 4. places ---------- */
+  let current = null;
+  function openPlace(l) {
+    const img = $("place-image");
+    current = l;
+    img.removeAttribute("src");
+    file(l.scene).then(url => { if (current === l) img.src = url; }).catch(() => {});
+    img.alt = l.label.join(" ");
+    placePan.layout(true);
+    show("place");
+    history.pushState({ place: l.id }, "");       // lets the browser's Back button return to the map
+  }
+  $("back").onclick = () => history.back();
+  addEventListener("popstate", () => {
+    if ($("screen-place").classList.contains("active")) show("map");
+  });
+  prepare();
+})();
