@@ -62,6 +62,8 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 .world { position: absolute; left: 0; top: 0; will-change: transform; background: center / 100% 100% no-repeat; }
 #place-image { width: 100%; height: 100%; }
 #place-image:not([src]) { visibility: hidden; }
+#place-image[src] { animation: appear .35s; }
+@keyframes appear { from { opacity: 0; } }
 
 .marker { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; transform-origin: 50% 100%; touch-action: none; }
 .marker .icon { width: 100%; height: auto; }
@@ -71,6 +73,23 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 @media (hover: hover) { .marker:hover { z-index: 2; } .marker:hover > * { filter: brightness(1.12); } }
 .marker:active > * { filter: brightness(1.12); }
 
+.marker.own-label .pin { margin-top: calc(var(--s) * -14px); }
+
+/* glowing dial = something to click */
+.hotspot { position: absolute; touch-action: none; animation: appear .5s .2s backwards; }
+.dial { position: absolute; width: max(56px, calc(var(--s) * 72px)); aspect-ratio: 1; transform: translate(-50%, -50%); }
+.dial svg { position: relative; display: block; width: 100%; height: 100%; filter: drop-shadow(0 0 7px #ffd84a) drop-shadow(0 0 16px #ffae00); }
+.dial .face { fill: rgba(20, 16, 50, .72); stroke: #ffd84a; stroke-width: 3; }
+.dial .ticks { fill: none; stroke: #fff6c9; stroke-width: 6; stroke-dasharray: 2 8.21; transform-origin: 32px 32px; animation: turn 9s linear infinite; }
+.dial .core { fill: #fff3a8; animation: throb 1.5s ease-in-out infinite alternate; transform-origin: 32px 32px; }
+.pulse { position: absolute; inset: 8%; border-radius: 50%; border: 3px solid #ffd84a; animation: pulse 2.2s ease-out infinite; }
+.pulse.late { animation-delay: 1.1s; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes throb { from { transform: scale(.75); } to { transform: scale(1.15); } }
+@keyframes pulse { from { transform: scale(.8); opacity: .95; } to { transform: scale(1.9); opacity: 0; } }
+@media (hover: hover) { .hotspot:hover .face { fill: #5a1468; } }
+.hotspot:active .face { fill: #5a1468; }
+
 #map-hint { position: absolute; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 9px 18px 11px; background: var(--night); color: #fff; font-size: 26px; white-space: nowrap; pointer-events: none; transition: opacity .4s; }
 #map-hint.gone { opacity: 0; }
 
@@ -78,9 +97,11 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 .chip svg { width: 20px; height: 20px; fill: var(--plum); }
 .chip:focus-visible { outline: 0; background: #fff; }
 #back { left: calc(14px + env(safe-area-inset-left)); }
+#to-map { right: calc(74px + env(safe-area-inset-right)); padding: 0 13px 3px; }
+#to-map svg { width: 26px; height: 22px; }
 #sound { right: calc(14px + env(safe-area-inset-right)); padding: 0 13px 3px; }
 #sound svg { width: 26px; height: 22px; }
 #sound .off, #sound.muted .on { display: none; }
 #sound.muted .off { display: inline; }
 
-@media (prefers-reduced-motion: reduce) { .shake, #start-hint { animation: none; } .screen, .screen.active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .shake, #start-hint, .dial *, .hotspot, #place-image[src] { animation: none; } .screen, .screen.active { transition: none; } }

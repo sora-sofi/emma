@@ -111,7 +111,7 @@
     $("sound").hidden = false;
     show("map");
     mapPan.layout();
-    game.locations.forEach(l => file(l.scene).catch(() => {}));
+    Object.keys(game.scenes).forEach(s => file(s).catch(() => {}));
   };
 
   /* ---------- music ---------- */
@@ -145,13 +145,13 @@
   });
 
   /* ---------- press-and-hold panning (mouse + touch) ---------- */
-  function makePan(view, world, scaleFor, start, onMove) {
+  function makePan(view, world, dim, scaleFor, start, onMove) {
     let x = 0, y = 0, s = 0, vx = 0, vy = 0, raf = 0, drag = null, moved = false;
     const w = () => view.clientWidth, h = () => view.clientHeight;
 
     function place(nx, ny) {
-      x = clamp(nx, w() - IMG_W * s, 0);
-      y = clamp(ny, h() - IMG_H * s, 0);
+      x = clamp(nx, w() - dim.w * s, 0);
+      y = clamp(ny, h() - dim.h * s, 0);
       world.style.transform = `translate3d(${x}px,${y}px,0)`;
     }
     const centerOn = (ix, iy) => place(w() / 2 - ix * s, h() / 2 - iy * s);
@@ -160,8 +160,8 @@
       if (!w() || !h()) return;
       const keep = s && !reset ? [(w0 / 2 - x) / s, (h0 / 2 - y) / s] : start(w() / scaleFor(w(), h()));
       s = scaleFor(w(), h()); w0 = w(); h0 = h();
-      world.style.width = IMG_W * s + "px";
-      world.style.height = IMG_H * s + "px";
+      world.style.width = dim.w * s + "px";
+      world.style.height = dim.h * s + "px";
       world.style.setProperty("--s", s);
       centerOn(...keep);
     }
@@ -216,13 +216,15 @@
   }
 
   // The map is drawn bigger than the screen so there is always more to explore.
-  const mapPan = makePan($("map-view"), $("map-world"),
+  const mapPan = makePan($("map-view"), $("map-world"), { w: IMG_W, h: IMG_H },
     (w, h) => Math.max(w * 1.35 / IMG_W, h * 1.15 / IMG_H, .62),
     visible => visible < 700 ? [1300, 440] : [1130, 440], () => $("map-hint").classList.add("gone"));
 
-  // Places fill the screen with some left/right room on any screen shape.
-  const placePan = makePan($("place-view"), $("place-world"),
-    (w, h) => Math.max(w * 1.2 / IMG_W, h / IMG_H), () => [IMG_W / 2, IMG_H / 2]);
+  // Wide pictures get some left/right room on any screen. Tall ones (the rooms) already have it.
+  const placeDim = { w: IMG_W, h: IMG_H };
+  let placeStart = [IMG_W / 2, IMG_H / 2];
+  const placePan = makePan($("place-view"), $("place-world"), placeDim,
+    (w, h) => Math.max(w * (placeDim.w > placeDim.h * 1.5 ? 1.2 : 1) / placeDim.w, h / placeDim.h), () => placeStart);
 
   /* ---------- 3. map ---------- */
   async function buildMap(mapUrl) {
@@ -235,30 +237,61 @@
       b.type = "button"; b.className = "marker";
       b.setAttribute("aria-label", l.label.join(" "));
       b.style.cssText = `left:${l.x / IMG_W * 100}%;top:${l.y / IMG_H * 100}%;width:${l.width / IMG_W * 100}%;--c:${l.color}`;
+      if (l.ownLabel) b.classList.add("own-label");      // the name is already part of the picture
       b.innerHTML = `<img class="icon" src="${icons[i]}" alt="" draggable="false">
-        <span class="label">${l.label.join("<br>")}</span>
+        ${l.ownLabel ? "" : `<span class="label">${l.label.join("<br>")}</span>`}
         <svg class="pin" viewBox="0 0 34 43" aria-hidden="true"><path d="M17 41 5 25C-3 12 5 2 17 2s20 10 12 23z" fill="${l.color}" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16" r="6" fill="#fff"/></svg>`;
-      b.onclick = () => openPlace(l);
+      b.onclick = () => enter(l.scene, 1);
       b.onfocus = () => { if (b.matches(":focus-visible")) mapPan.centerOn(l.x, l.y - 90); };
       world.append(b);
     });
   }
 
-  /* ---------- 4. places ---------- */
-  let current = null;
-  function openPlace(l) {
-    const img = $("place-image");
-    current = l;
+  /* ---------- 4. places and rooms ---------- */
+  const DIAL = `<span class="pulse"></span><span class="pulse late"></span>
+    <svg viewBox="0 0 64 64"><circle class="face" cx="32" cy="32" r="22"/><circle class="ticks" cx="32" cy="32" r="26"/><circle class="core" cx="32" cy="32" r="9"/></svg>`;
+  let current = null, depth = 0;
+
+  function render(name, d) {
+    const scene = game.scenes[name], img = $("place-image"), world = $("place-world");
+    current = name; depth = d;
+    world.querySelectorAll(".hotspot").forEach(b => b.remove());
     img.removeAttribute("src");
-    file(l.scene).then(url => { if (current === l) img.src = url; }).catch(() => {});
-    img.alt = l.label.join(" ");
-    placePan.layout(true);
+    img.alt = scene.alt;
+    placeDim.w = scene.w; placeDim.h = scene.h;
+    placeStart = scene.start || [scene.w / 2, scene.h / 2];
+    $("back-label").textContent = scene.back || "Back to map";
+    $("to-map").hidden = d < 2;
     show("place");
-    history.pushState({ place: l.id }, "");       // lets the browser's Back button return to the map
+    placePan.layout(true);
+    file(name).then(url => {
+      if (current !== name) return;
+      img.src = url;
+      (scene.hotspots || []).forEach(h => {
+        const [x, y, w, hh] = h.area, b = document.createElement("button");
+        b.type = "button"; b.className = "hotspot"; b.title = h.label;
+        b.setAttribute("aria-label", h.label);
+        b.style.cssText = `left:${x / scene.w * 100}%;top:${y / scene.h * 100}%;width:${w / scene.w * 100}%;height:${hh / scene.h * 100}%`;
+        b.innerHTML = `<span class="dial" style="left:${(h.dial[0] - x) / w * 100}%;top:${(h.dial[1] - y) / hh * 100}%">${DIAL}</span>`;
+        b.onclick = () => enter(h.to, depth + 1);
+        b.onfocus = () => { if (b.matches(":focus-visible")) placePan.centerOn(...h.dial); };
+        world.append(b);
+      });
+    }).catch(() => {});
+  }
+  function enter(name, d) {
+    history.pushState({ scene: name, depth: d }, "");   // lets the browser's Back button step back too
+    render(name, d);
   }
   $("back").onclick = () => history.back();
-  addEventListener("popstate", () => {
-    if ($("screen-place").classList.contains("active")) show("map");
+  $("to-map").onclick = () => history.go(-depth);
+  addEventListener("popstate", e => {
+    if (!started) return;
+    const s = e.state;
+    if (s && game.scenes[s.scene]) render(s.scene, s.depth);
+    else { current = null; show("map"); }
   });
+
+  history.replaceState(null, "");
   prepare();
 })();
