@@ -100,6 +100,8 @@
     $("title-image").src = await file("title");
     $("title-image").alt = game.titleAlt;
     await buildMap(mapUrl);
+    drawCounter();
+    $("reset").hidden = !foundCount();
     show("title");
     loadMusic();
   }
@@ -108,7 +110,7 @@
     started = true;
     if (!musicReady) music.src = SILENCE;       // iPhones only allow sound that begins during a tap
     playMusic();
-    $("sound").hidden = false;
+    $("sound").hidden = $("counter").hidden = false;
     show("map");
     mapPan.layout();
     Object.keys(game.scenes).forEach(s => file(s).catch(() => {}));
@@ -240,7 +242,7 @@
       if (l.ownLabel) b.classList.add("own-label");      // the name is already part of the picture
       b.innerHTML = `<img class="icon" src="${icons[i]}" alt="" draggable="false">
         ${l.ownLabel ? "" : `<span class="label">${l.label.join("<br>")}</span>`}
-        <svg class="pin" viewBox="0 0 34 43" aria-hidden="true"><path d="M17 41 5 25C-3 12 5 2 17 2s20 10 12 23z" fill="${l.color}" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16" r="6" fill="#fff"/></svg>`;
+        ${l.ownPin ? "" : `<svg class="pin" viewBox="0 0 34 43" aria-hidden="true"><path d="M17 41 5 25C-3 12 5 2 17 2s20 10 12 23z" fill="${l.color}" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16" r="6" fill="#fff"/></svg>`}`;
       b.onclick = () => enter(l.scene, 1);
       b.onfocus = () => { if (b.matches(":focus-visible")) mapPan.centerOn(l.x, l.y - 90); };
       world.append(b);
@@ -255,7 +257,7 @@
   function render(name, d) {
     const scene = game.scenes[name], img = $("place-image"), world = $("place-world");
     current = name; depth = d;
-    world.querySelectorAll(".hotspot").forEach(b => b.remove());
+    world.querySelectorAll(".hotspot, .memory").forEach(b => b.remove());
     img.removeAttribute("src");
     img.alt = scene.alt;
     placeDim.w = scene.w; placeDim.h = scene.h;
@@ -277,6 +279,21 @@
         b.onfocus = () => { if (b.matches(":focus-visible")) placePan.centerOn(...h.dial); };
         world.append(b);
       });
+      (scene.memories || []).forEach((m, i) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "memory"; b.dataset.id = m.id;
+        b.classList.toggle("found", found.has(m.id));
+        b.setAttribute("aria-label", "Memory " + (i + 1));
+        b.style.cssText = `left:${m.at[0] / scene.w * 100}%;top:${m.at[1] / scene.h * 100}%;--wait:${-i * .7}s`;
+        b.innerHTML = "<span></span>";
+        b.onclick = () => {
+          history.pushState({ scene: name, depth: d, memory: m.id }, "");
+          openMemory(m.id);
+        };
+        b.onfocus = () => { if (b.matches(":focus-visible")) placePan.centerOn(...m.at); };
+        world.append(b);
+        file(m.id).catch(() => {});          // have the photo ready before it is tapped
+      });
     }).catch(() => {});
   }
   function enter(name, d) {
@@ -288,9 +305,59 @@
   addEventListener("popstate", e => {
     if (!started) return;
     const s = e.state;
-    if (s && game.scenes[s.scene]) render(s.scene, s.depth);
+    const wasOpen = $("viewer").classList.contains("open");
+    closeMemory();
+    if (s && s.scene === current && (wasOpen || s.memory)) { if (s.memory) openMemory(s.memory); }
+    else if (s && game.scenes[s.scene]) render(s.scene, s.depth);
     else { current = null; show("map"); }
   });
+
+  /* ---------- 5. memories ---------- */
+  const SAVE = "memories-found";
+  let opened = null;
+  const found = new Set((() => { try { return JSON.parse(localStorage.getItem(SAVE)) || []; } catch { return []; } })());
+  const save = () => { try { localStorage.setItem(SAVE, JSON.stringify([...found])); } catch {} };
+  const allMemories = () => Object.values(game.scenes).flatMap(s => s.memories || []);
+  const foundCount = () => allMemories().filter(m => found.has(m.id)).length;
+  const drawCounter = () => { $("counter-number").textContent = foundCount() + "/" + allMemories().length; };
+
+  function openMemory(id) {
+    const img = $("viewer-photo");
+    opened = id;
+    img.removeAttribute("src");
+    $("viewer").classList.add("open");
+    $("viewer-close").focus({ preventScroll: true });
+    file(id).then(url => {
+      if (opened !== id) return;
+      img.onload = () => { if (opened === id) collect(id); };     // counts once the photo is really showing
+      img.src = url;
+    }).catch(() => { if (opened === id) leaveMemory(); });
+  }
+  function collect(id) {
+    if (found.has(id)) return;
+    found.add(id); save(); drawCounter();
+    const dot = document.querySelector(`.memory[data-id="${id}"]`);
+    if (dot) dot.classList.add("found");
+    const c = $("counter");
+    c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump");
+  }
+  function closeMemory() {
+    opened = null;
+    $("viewer").classList.remove("open");
+  }
+  const leaveMemory = () => { if (opened) { opened = null; history.back(); } };
+  $("viewer").onclick = e => { if (e.target !== $("viewer-photo")) leaveMemory(); };
+  addEventListener("keydown", e => { if (e.key === "Escape") leaveMemory(); });
+
+  $("reset").onclick = () => {
+    if (!$("reset").classList.contains("sure")) {
+      $("reset").classList.add("sure");
+      $("reset").textContent = "Tap again to clear all memories";
+      return;
+    }
+    found.clear(); save(); drawCounter();
+    $("reset").hidden = true;
+  };
 
   history.replaceState(null, "");
   prepare();

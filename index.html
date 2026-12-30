@@ -25,6 +25,7 @@
     <img id="title-image" alt="" draggable="false">
     <span id="start-hint">Tap to begin</span>
   </button>
+  <button id="reset" type="button" hidden>Start over</button>
 </section>
 
 <section id="screen-map" class="screen" aria-label="Map">
@@ -42,6 +43,13 @@
     <svg viewBox="0 0 9 12" aria-hidden="true"><path fill-rule="evenodd" d="M2 0h5v1h1v1h1v4H8v2H7v2H6v1H5v1H4v-1H3v-1H2V8H1V6H0V2h1V1h1zM3 3v3h3V3z"/></svg>
   </button>
 </section>
+
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Memory">
+  <figure><img id="viewer-photo" alt="A photo memory" draggable="false"></figure>
+  <button id="viewer-close" class="chip" type="button">Close</button>
+</div>
+
+<p id="counter" role="status" hidden>Memories Collected <b id="counter-number"></b></p>
 
 <button id="sound" class="chip" type="button" aria-label="Turn music off" hidden>
   <svg viewBox="0 0 13 11" aria-hidden="true"><path d="M0 3h3V2h1V1h1V0h1v11H5v-1H4V9H3V8H0z"/><path class="on" d="M8 3h1v5H8zM10 1h1v9h-1z"/><path class="off" d="M8 3h1v1h1v1h1V4h1V3h1v1h-1v1h-1v1h1v1h1v1h-1V7h-1V6h-1v1H9v1H8V7h1V6h1V5H9V4H8z"/></svg>
