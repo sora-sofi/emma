@@ -111,7 +111,7 @@
     if (!musicReady) music.src = SILENCE;       // iPhones only allow sound that begins during a tap
     playMusic();
     $("sound").hidden = $("counter").hidden = false;
-    show("map");
+    showMap();
     mapPan.layout();
     Object.keys(game.scenes).forEach(s => file(s).catch(() => {}));
   };
@@ -119,9 +119,11 @@
   /* ---------- music ---------- */
   const SILENCE = "data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
   const music = $("music");
+  let playing = null;
   let musicOn = true, musicReady = false, started = false;
   // If the browser refuses to start the sound, try again on the next tap.
   const playMusic = () => {
+    if (playing) return;                         // never over a video
     const p = music.play();
     if (p) p.catch(e => {
       if (e.name === "NotAllowedError") addEventListener("click", () => { if (musicOn) playMusic(); }, { once: true });
@@ -214,7 +216,7 @@
       const d = { ArrowLeft: [90, 0], ArrowRight: [-90, 0], ArrowUp: [0, 90], ArrowDown: [0, -90] }[e.key];
       if (d) { place(x + d[0], y + d[1]); onMove && onMove(); e.preventDefault(); }
     });
-    return { layout, centerOn };
+    return { layout, centerOn, view: () => ({ s, x: x + dim.w * s / 2, y: y + dim.h * s / 2 }) };
   }
 
   // The map is drawn bigger than the screen so there is always more to explore.
@@ -305,11 +307,18 @@
   addEventListener("popstate", e => {
     if (!started) return;
     const s = e.state;
+    closeVideo();
+    if (s && s.space && allFound()) {
+      if (!inSpace) enterSpace(true);
+      if (s.video) openVideo(s.video);
+      return;
+    }
+    leaveSpace();
     const wasOpen = $("viewer").classList.contains("open");
     closeMemory();
     if (s && s.scene === current && (wasOpen || s.memory)) { if (s.memory) openMemory(s.memory); }
     else if (s && game.scenes[s.scene]) render(s.scene, s.depth);
-    else { current = null; show("map"); }
+    else { current = null; showMap(); }
   });
 
   /* ---------- 5. memories ---------- */
@@ -319,7 +328,15 @@
   const save = () => { try { localStorage.setItem(SAVE, JSON.stringify([...found])); } catch {} };
   const allMemories = () => Object.values(game.scenes).flatMap(s => s.memories || []);
   const foundCount = () => allMemories().filter(m => found.has(m.id)).length;
-  const drawCounter = () => { $("counter-number").textContent = foundCount() + "/" + allMemories().length; };
+  const allFound = () => foundCount() === allMemories().length;
+  const drawCounter = () => {
+    $("counter-label").textContent = inSpace ? "Messages Watched" : "Memories Collected";
+    $("counter-number").textContent = inSpace ? watchedCount() + "/" + game.space.videos.length : foundCount() + "/" + allMemories().length;
+  };
+  function bump() {
+    const c = $("counter");
+    c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump");
+  }
 
   function openMemory(id) {
     const img = $("viewer-photo");
@@ -338,8 +355,7 @@
     found.add(id); save(); drawCounter();
     const dot = document.querySelector(`.memory[data-id="${id}"]`);
     if (dot) dot.classList.add("found");
-    const c = $("counter");
-    c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump");
+    bump();
   }
   function closeMemory() {
     opened = null;
@@ -347,7 +363,7 @@
   }
   const leaveMemory = () => { if (opened) { opened = null; history.back(); } };
   $("viewer").onclick = e => { if (e.target !== $("viewer-photo")) leaveMemory(); };
-  addEventListener("keydown", e => { if (e.key === "Escape") leaveMemory(); });
+  addEventListener("keydown", e => { if (e.key === "Escape") { leaveMemory(); leaveVideo(); } });
 
   $("reset").onclick = () => {
     if (!$("reset").classList.contains("sure")) {
@@ -355,9 +371,135 @@
       $("reset").textContent = "Tap again to clear all memories";
       return;
     }
-    found.clear(); save(); drawCounter();
+    found.clear(); save(); watched.clear(); saveWatched(); drawCounter();
     $("reset").hidden = true;
   };
+
+  /* ---------- 6. space ---------- */
+  const SEEN = "messages-watched";
+  const watched = new Set((() => { try { return JSON.parse(localStorage.getItem(SEEN)) || []; } catch { return []; } })());
+  const saveWatched = () => { try { localStorage.setItem(SEEN, JSON.stringify([...watched])); } catch {} };
+  const watchedCount = () => game.space.videos.filter(v => watched.has(v)).length;
+  const urls = {};                               // videos that are ready to play straight away
+  const video = $("video");
+  let inSpace = false, engine = null, engineReady = null;
+
+  function showMap() {
+    show("map");
+    $("launch").hidden = !allFound();
+    $("screen-map").classList.toggle("ready", allFound());
+    if (allFound()) prepareSpace().catch(() => {});
+  }
+  const picture = name => file(name).then(url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; }));
+  function prepareSpace() {
+    return engineReady || (engineReady = (async () => {
+      const k = { near: "space-1", mid: "space-2", far: "space-3", earth: "space-earth", clouds: "space-clouds", map: "map" }, im = {};
+      await Promise.all(Object.keys(k).map(async n => { im[n] = await picture(k[n]); }));
+      engine = makeSpace($("screen-space"), { home: game.space.home, view: mapPan.view, up: 14, down: 7 });
+      engine.load(im);
+    })().catch(e => { engineReady = null; throw e; }));
+  }
+  const loadVideo = v => file(v).then(url => (urls[v] = url));
+  async function loadVideos() { for (const v of game.space.videos) { try { await loadVideo(v); } catch {} } }
+
+  $("launch").onclick = async () => {
+    if ($("launch").classList.contains("busy")) return;
+    $("launch").classList.add("busy"); $("launch-label").textContent = "Getting ready…";
+    try {
+      await prepareSpace();
+      history.pushState({ space: true }, "");
+      enterSpace(calm);
+    } catch { $("launch-label").textContent = "Try again"; }
+    $("launch").classList.remove("busy");
+    if (inSpace) $("launch-label").textContent = "Launch";
+  };
+
+  async function enterSpace(instant) {
+    inSpace = true;
+    loadVideos();
+    if (!engine) { try { await prepareSpace(); } catch { return history.back(); } if (!inSpace) return; }
+    $("stars").replaceChildren();
+    $("land").hidden = true; $("counter").hidden = true; $("skip").hidden = instant;
+    $("space-hint").classList.add("gone");
+    show("space");
+    engine.fly(arrive, instant);
+  }
+  function arrive() {
+    $("skip").hidden = true;
+    placeStars();
+    drawCounter(); $("counter").hidden = false;
+    if (!watchedCount()) $("space-hint").classList.remove("gone");
+    $("land").hidden = watchedCount() < game.space.videos.length;
+  }
+  function leaveSpace() {
+    if (!inSpace) return;
+    inSpace = false;
+    if (engine) engine.stop();
+    drawCounter(); $("counter").hidden = false;
+  }
+  $("skip").onclick = () => engine.skip();
+  $("land").onclick = () => {
+    $("land").hidden = true; $("counter").hidden = true;
+    $("stars").replaceChildren(); $("space-hint").classList.add("gone");
+    if (calm) return history.back();
+    engine.land(() => history.back());
+  };
+
+  // Star spots as fractions of the screen, clear of the Earth in the middle.
+  const SPOTS = {
+    tall: [[.22, .13], [.78, .17], [.25, .76], [.74, .775], [.47, .215], [.1, .29], [.9, .68], [.9, .3], [.09, .67], [.5, .79], [.5, .11], [.12, .5]],
+    wide: [[.14, .25], [.84, .2], [.24, .58], [.79, .56], [.11, .8], [.9, .8], [.27, .17], [.72, .15], [.05, .5], [.95, .48], [.27, .85], [.73, .85]]
+  };
+  function placeStars() {
+    const spots = SPOTS[engine.tall() ? "tall" : "wide"];
+    $("stars").replaceChildren(...game.space.videos.map((v, i) => {
+      const b = document.createElement("button"), [x, y] = spots[i % spots.length];
+      b.type = "button"; b.className = "star"; b.dataset.id = v;
+      b.classList.toggle("found", watched.has(v));
+      b.setAttribute("aria-label", "Video message " + (i + 1));
+      b.style.cssText = `left:${x * 100}%;top:${y * 100}%;--wait:${-i * .63}s`;
+      b.innerHTML = '<svg viewBox="-50 -50 100 100"><path d="M0-46C3-9 9-3 46 0 9 3 3 9 0 46-3 9-9 3-46 0-9-3-3-9 0-46z"/><path class="thin" d="M0-24C2-5 5-2 24 0 5 2 2 5 0 24-2 5-5 2-24 0-5-2-2-5 0-24z" transform="rotate(45)"/></svg>';
+      b.onclick = () => { history.pushState({ space: true, video: v }, ""); openVideo(v); };
+      return b;
+    }));
+  }
+  addEventListener("resize", () => { if (inSpace && $("stars").children.length) placeStars(); });
+
+  function openVideo(v) {
+    playing = v;
+    music.pause();
+    if (engine) engine.pause(true);
+    $("space-hint").classList.add("gone");
+    $("theater").classList.add("open");
+    const start = url => {
+      if (playing !== v) return;
+      $("theater").classList.add("ready");
+      video.src = url;
+      const p = video.play();                    // if the browser says no, the play button is right there
+      if (p) p.catch(() => {});
+    };
+    if (urls[v]) start(urls[v]);
+    else loadVideo(v).then(start).catch(() => { if (playing === v) leaveVideo(); });
+  }
+  function markWatched() {
+    if (!playing || watched.has(playing)) return;
+    watched.add(playing); saveWatched(); drawCounter(); bump();
+    const s = document.querySelector(`.star[data-id="${playing}"]`);
+    if (s) s.classList.add("found");
+    $("land").hidden = watchedCount() < game.space.videos.length;
+  }
+  function closeVideo() {
+    if (!playing) return;
+    if (video.duration && video.currentTime > video.duration - 1.5) markWatched();
+    playing = null;
+    video.pause(); video.removeAttribute("src"); video.load();
+    $("theater").classList.remove("open", "ready");
+    if (engine) engine.pause(false);
+    if (musicOn) playMusic();
+  }
+  const leaveVideo = () => { if (playing) history.back(); };
+  video.onended = () => { const v = playing; markWatched(); setTimeout(() => { if (v && playing === v) leaveVideo(); }, 900); };
+  $("theater-close").onclick = leaveVideo;
 
   history.replaceState(null, "");
   prepare();

@@ -30,7 +30,11 @@
 
 <section id="screen-map" class="screen" aria-label="Map">
   <div class="viewport" id="map-view"><div class="world" id="map-world"></div></div>
-  <p id="map-hint">Hold and drag to explore</p>
+  <p id="map-hint" class="hint">Hold and drag to explore</p>
+  <button id="launch" class="big" type="button" hidden>
+    <svg viewBox="0 0 11 16" aria-hidden="true"><path fill="#fffaf0" d="M5 0h1v1h1v1h1v2h1v7H2V4h1V2h1V1h1z"/><path fill="#5a1468" d="M4 4h3v3H4zM1 8h1v3H0V9h1zM9 8h1v1h1v2H9z"/><path fill="#ffb52e" d="M3 11h5v2H7v2H6v1H5v-1H4v-2H3z"/></svg>
+    <span id="launch-label">Launch</span>
+  </button>
 </section>
 
 <section id="screen-place" class="screen" aria-label="Location">
@@ -44,12 +48,26 @@
   </button>
 </section>
 
+<section id="screen-space" class="screen" aria-label="Space">
+  <canvas id="sky"></canvas><canvas id="globe"></canvas><canvas id="flat"></canvas>
+  <div id="stars"></div>
+  <p id="space-hint" class="hint gone">Tap the twinkling stars</p>
+  <button id="skip" class="chip" type="button" hidden>Skip</button>
+  <button id="land" class="big" type="button" hidden>Return to Earth</button>
+</section>
+
+<div id="theater" role="dialog" aria-modal="true" aria-label="Video message">
+  <p id="theater-wait">Loading…</p>
+  <video id="video" controls playsinline></video>
+  <button id="theater-close" class="chip" type="button">Close</button>
+</div>
+
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Memory">
   <figure><img id="viewer-photo" alt="A photo memory" draggable="false"></figure>
   <button id="viewer-close" class="chip" type="button">Close</button>
 </div>
 
-<p id="counter" role="status" hidden>Memories Collected <b id="counter-number"></b></p>
+<p id="counter" role="status" hidden><span id="counter-label">Memories Collected</span> <b id="counter-number"></b></p>
 
 <button id="sound" class="chip" type="button" aria-label="Turn music off" hidden>
   <svg viewBox="0 0 13 11" aria-hidden="true"><path d="M0 3h3V2h1V1h1V0h1v11H5v-1H4V9H3V8H0z"/><path class="on" d="M8 3h1v5H8zM10 1h1v9h-1z"/><path class="off" d="M8 3h1v1h1v1h1V4h1V3h1v1h-1v1h-1v1h1v1h1v1h-1V7h-1V6h-1v1H9v1H8V7h1V6h1V5H9V4H8z"/></svg>
@@ -57,6 +75,7 @@
 
 <audio id="music" loop ></audio>
 
+<script src="space.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
